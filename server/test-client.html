@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Private Messaging Test</title>
+  <style>
+    body { font: 1rem system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
+    textarea { display: block; box-sizing: border-box; width: 100%; margin: .5rem 0; font: inherit; }
+    select, button { font: inherit; }
+    li { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>Private Messaging Test</h1>
+  <p>Test identities only. Anyone using this page can choose any of these names.</p>
+  <p id="status" role="status">Connecting…</p>
+
+  <form id="join">
+    <label for="user">Test user</label>
+    <select id="user"></select>
+    <button disabled>Join</button>
+  </form>
+
+  <form id="chat">
+    <label for="recipient">Recipient</label>
+    <select id="recipient"></select>
+    <label for="message">Message</label>
+    <textarea id="message" rows="4" maxlength="4000" required></textarea>
+    <button disabled>Send</button>
+  </form>
+
+  <p id="error" role="alert"></p>
+  <h2>Received messages</h2>
+  <ol id="received" aria-live="polite"></ol>
+
+  <script>
+    const status = document.querySelector('#status');
+    const joinForm = document.querySelector('#join');
+    const chatForm = document.querySelector('#chat');
+    const user = document.querySelector('#user');
+    const recipient = document.querySelector('#recipient');
+    const message = document.querySelector('#message');
+    const joinButton = joinForm.querySelector('button');
+    const sendButton = chatForm.querySelector('button');
+    const error = document.querySelector('#error');
+    const received = document.querySelector('#received');
+    let nextMessageId = 1;
+
+    for (const name of ['Alice', 'Bob', 'Carol']) {
+      user.add(new Option(name, name.toLowerCase()));
+      recipient.add(new Option(name, name.toLowerCase()));
+    }
+
+    const socket = new WebSocket(`ws://${location.host}/ws`);
+
+    socket.addEventListener('open', () => {
+      status.textContent = 'Connected. Choose a test user and join.';
+      joinButton.disabled = false;
+    });
+
+    socket.addEventListener('message', (incoming) => {
+      const event = JSON.parse(incoming.data);
+
+      if (event.type === 'test.joined') {
+        status.textContent = `Joined as ${event.userId} (test identity)`;
+        user.disabled = true;
+        sendButton.disabled = false;
+      } else if (event.type === 'private.message') {
+        const item = document.createElement('li');
+        item.textContent = `${event.from} → ${event.to}: ${event.body}`;
+        received.append(item);
+      } else if (event.type === 'error') {
+        error.textContent = event.code;
+        if (!user.disabled && socket.readyState === WebSocket.OPEN) {
+          joinButton.disabled = false;
+        }
+      }
+    });
+
+    socket.addEventListener('error', () => {
+      error.textContent = 'WebSocket connection error.';
+    });
+
+    socket.addEventListener('close', () => {
+      status.textContent = 'Disconnected. Reload to join again.';
+      joinButton.disabled = true;
+      sendButton.disabled = true;
+    });
+
+    joinForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (socket.readyState !== WebSocket.OPEN) return;
+
+      error.textContent = '';
+      joinButton.disabled = true;
+      socket.send(JSON.stringify({ type: 'test.join', userId: user.value }));
+    });
+
+    chatForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (socket.readyState !== WebSocket.OPEN) return;
+
+      error.textContent = '';
+      socket.send(JSON.stringify({
+        type: 'private.send',
+        id: String(nextMessageId++),
+        to: recipient.value,
+        body: message.value
+      }));
+      message.value = '';
+    });
+  </script>
+</body>
+</html>

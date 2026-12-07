@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server Metrics</title>
+  <style>
+    body { font: 1rem system-ui, sans-serif; max-width: 38rem; margin: 2rem auto; padding: 0 1rem; }
+    dl > div { padding: 1rem 0; border-bottom: 1px solid #ddd; }
+    dt { font-weight: 600; }
+    dd { margin: .25rem 0 0; }
+    output { font-size: 1.75rem; font-variant-numeric: tabular-nums; }
+    small { display: block; }
+  </style>
+</head>
+<body>
+  <h1>Server Metrics</h1>
+  <p id="status" role="status">Loading metrics…</p>
+  <dl>
+    <div>
+      <dt>Active chat connections</dt>
+      <dd><output id="active-connections" aria-label="Active chat connections">—</output>
+        <small>Open chat WebSockets. Each tab or device counts separately.</small></dd>
+    </div>
+    <div>
+      <dt>Total accepted chat messages</dt>
+      <dd><output id="accepted-messages" aria-label="Total accepted chat messages">—</output>
+        <small>Valid private sends with an open recipient socket since startup. Acceptance records a routing attempt.</small></dd>
+    </div>
+    <div>
+      <dt>Messages per second</dt>
+      <dd><output id="messages-per-second" aria-label="Messages per second">—</output>
+        <small>Accepted messages in the previous second.</small></dd>
+    </div>
+  </dl>
+
+  <script>
+    const status = document.querySelector('#status');
+    const activeConnections = document.querySelector('#active-connections');
+    const acceptedMessages = document.querySelector('#accepted-messages');
+    const messagesPerSecond = document.querySelector('#messages-per-second');
+
+    async function refreshMetrics() {
+      try {
+        const response = await fetch('/metrics/data');
+        if (!response.ok) throw new Error('Metrics request failed');
+
+        const metrics = await response.json();
+        activeConnections.textContent = metrics.activeConnections;
+        acceptedMessages.textContent = metrics.acceptedMessages;
+        messagesPerSecond.textContent = metrics.messagesPerSecond;
+
+        if (status.textContent !== 'Live') status.textContent = 'Live';
+      } catch {
+        const message = 'Metrics unavailable. Retrying…';
+        if (status.textContent !== message) status.textContent = message;
+      } finally {
+        setTimeout(refreshMetrics, 500);
+      }
+    }
+
+    refreshMetrics();
+  </script>
+</body>
+</html>
