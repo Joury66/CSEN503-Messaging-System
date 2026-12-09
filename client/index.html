@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>CSEN503 Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <span id="me" class="me"></span>
+    <span id="status" class="status">Connecting…</span>
+  </header>
+
+  <p id="notice" class="notice" hidden></p>
+
+  <!-- Screen 1: choose who you are -->
+  <main id="screen-login" class="screen">
+    <h1>CSEN503 Chat</h1>
+    <form id="login-form" class="row">
+      <input id="user-id" placeholder="Your username, e.g. alice" autocomplete="off"
+             autocapitalize="off" spellcheck="false" required>
+      <button type="submit">Join</button>
+    </form>
+    <p class="hint">Test usernames: lowercase letters, digits, _ or -.</p>
+  </main>
+
+  <!-- Screen 2: list of chats, one per user -->
+  <main id="screen-list" class="screen" hidden>
+    <form id="new-chat-form" class="row">
+      <input id="peer-id" placeholder="Start a chat with… e.g. bob" autocomplete="off"
+             autocapitalize="off" spellcheck="false" required>
+      <button type="submit">Open</button>
+    </form>
+    <ul id="chat-list" class="chat-list"></ul>
+  </main>
+
+  <!-- Screen 3: one chat -->
+  <main id="screen-chat" class="screen chat" hidden>
+    <div class="chat-header">
+      <button id="back" type="button" class="back" aria-label="Back to chats">‹ Chats</button>
+      <h2 id="chat-title"></h2>
+    </div>
+    <div id="log" class="log" aria-live="polite"></div>
+    <form id="composer" class="composer">
+      <textarea id="text" rows="2" placeholder="Message" dir="auto" required></textarea>
+      <button id="send" type="submit" disabled>Send</button>
+    </form>
+  </main>
+
+  <!-- Order matters: data, then network, then screen, then the code that joins them. -->
+  <script src="js/chat-state.js"></script>
+  <script src="js/connection.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
