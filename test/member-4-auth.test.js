@@ -1,0 +1,47 @@
+const test=require('node:test'); const assert=require('node:assert/strict');
+const {once}=require('node:events'); const http=require('node:http'); const express=require('express'); const WS=require('ws');
+const {openDatabase}=require('../server/database'); const {createMetrics}=require('../server/metrics'); const {createDeliveryService}=require('../server/delivery'); const {attachAuth}=require('../server/auth'); const {attachWebSocket}=require('../server/websocket'); const {attachLongPolling}=require('../server/long-polling');
+test('authenticated HTTP and WebSocket reject impersonation and protect history',{timeout:10000},async t=>{
+  const db=openDatabase(':memory:'), metrics=createMetrics(), delivery=createDeliveryService(metrics,null,db), app=express(); app.use(express.json());
+  const auth=attachAuth(app,db,delivery); attachLongPolling(app,delivery,metrics,100);
+  const server=http.createServer(app), stop=attachWebSocket(server,metrics,delivery,auth); server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(async()=>{stop(); await new Promise(r=>{server.close(r);server.closeAllConnections();});db.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  const post=(path,body,token)=>fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+  const get=(path,token)=>fetch(base+path,{headers:token?{Authorization:'Bearer '+token}:{}});
+  async function account(userId){const body={userId,password:'password123'};assert.equal((await post('/api/register',body)).status,201);return (await (await post('/api/login',body)).json()).token;}
+  const alice=await account('alice'),bob=await account('bob'),carol=await account('carol');
+  assert.equal((await post('/api/login',{userId:'alice',password:'wrong'})).status,401);
+  assert.equal((await get('/api/history')).status,401);
+  const message={type:'private.send',id:'m1',to:'bob',body:'hello',userId:'carol'};
+  assert.equal((await post('/api/messages',message)).status,401);
+  assert.equal((await (await post('/api/messages',message,alice)).json()).status,'stored');
+  assert.equal((await (await get('/api/history',bob)).json()).messages[0].from,'alice');
+  assert.equal((await (await get('/api/poll?userId=bob&initial=1',carol)).json()).messages.length,0);
+  assert.deepEqual((await (await get('/api/users',alice)).json()).users,['bob','carol']);
+  const ws=new WS(base.replace('http:','ws:')+'/ws'); await once(ws,'open');
+  let reply=once(ws,'message'); ws.send(JSON.stringify({type:'test.join',userId:'bob',token:alice,after:0}));
+  assert.equal(JSON.parse((await reply)[0]).code,'AUTH_REQUIRED');
+  const good=new WS(base.replace('http:','ws:')+'/ws'); const events=[];good.on('message',raw=>events.push(JSON.parse(raw)));await once(good,'open');
+  good.send(JSON.stringify({type:'test.join',userId:'bob',token:bob,after:0}));
+  for(let i=0;i<100&&!events.some(e=>e.type==='message.synced');i++)await new Promise(r=>setTimeout(r,10));
+  assert.deepEqual(events.map(e=>e.type),['test.joined','private.message','message.synced']);
+  const groupResponse=await post('/api/groups',{name:'Team',members:['bob']},alice);
+  assert.equal(groupResponse.status,201); const group=await groupResponse.json();
+  assert.deepEqual(group.members,['alice','bob']);
+  assert.deepEqual((await (await get('/api/groups',bob)).json()).groups,[group]);
+  assert.equal((await get('/api/groups/'+group.groupId+'/members',carol)).status,403);
+  const groupMessage={type:'group.send',id:'g1',groupId:group.groupId,body:'hello team'};
+  assert.equal((await (await post('/api/messages',groupMessage,carol)).json()).code,'GROUP_FORBIDDEN');
+  const groupAck=await (await post('/api/messages',groupMessage,alice)).json();
+  assert.equal(groupAck.status,'stored');
+  for(let i=0;i<100&&!events.some(e=>e.type==='group.message');i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(events.find(e=>e.type==='group.message').body,'hello team');
+  good.send(JSON.stringify({...groupMessage,id:'g2',body:'reply'}));
+  for(let i=0;i<100&&!events.some(e=>e.type==='message.ack'&&e.id==='g2');i++)await new Promise(r=>setTimeout(r,10));
+  assert.equal(events.find(e=>e.type==='message.ack'&&e.id==='g2').status,'stored');
+  const replay=await (await get('/api/poll?after='+groupAck.sequence+'&initial=1',alice)).json();
+  assert.equal(replay.messages[0].body,'reply');
+  assert.deepEqual((await (await get('/api/history',carol)).json()).messages,[]);
+
+});
