@@ -17,23 +17,6 @@ function sendError(socket, code, id) {
   sendJson(socket, { type: 'error', code, id });
 }
 
-function routePrivateMessage(registry, metrics, senderSocket, from, message) {
-  const { id, to, body } = message;
-  const event = { type: 'private.message', id, from, to, body };
-  let sent = false;
-
-  for (const recipientSocket of registry.getConnections(to)) {
-    if (sendJson(recipientSocket, event)) sent = true;
-  }
-
-  if (!sent) {
-    sendError(senderSocket, 'RECIPIENT_OFFLINE', id);
-    return;
-  }
-
-  metrics.recordAcceptedMessage();
-}
-
 function startHeartbeat(sockets) {
   const awaitingPong = new WeakSet();
 
@@ -63,10 +46,16 @@ function startHeartbeat(sockets) {
   };
 }
 
-function attachWebSocket(server, metrics) {
+function attachWebSocket(server, metrics, delivery) {
   const sockets = new WebSocketServer({ server, path: '/ws' });
   const registry = createConnectionRegistry();
   const stopHeartbeat = startHeartbeat(sockets);
+  function broadcast(event) {
+    for (const id of new Set([event.to])) {
+      for (const socket of registry.getConnections(id)) sendJson(socket, event);
+    }
+  }
+  delivery.events.on('message', broadcast);
 
   sockets.on('connection', (socket) => {
     metrics.trackConnection(socket);
@@ -114,9 +103,18 @@ function attachWebSocket(server, metrics) {
         userId = message.userId;
         registry.registerConnection(userId, socket);
         sendJson(socket, { type: 'test.joined', userId });
+        if (Number.isSafeInteger(message.after) && message.after >= 0) {
+          for (const event of delivery.getMessagesAfter(userId, message.after)) sendJson(socket, event);
+          sendJson(socket, { type: 'message.synced' });
+        }
         return;
       }
 
+      if (message.type === 'message.sync' && userId && Number.isSafeInteger(message.after) && message.after >= 0) {
+        for (const event of delivery.getMessagesAfter(userId, message.after)) sendJson(socket, event);
+        sendJson(socket, { type: 'message.synced' });
+        return;
+      }
       if (message.type !== 'private.send') {
         sendError(socket, 'UNKNOWN_TYPE');
         return;
@@ -136,11 +134,11 @@ function attachWebSocket(server, metrics) {
         return;
       }
 
-      routePrivateMessage(registry, metrics, socket, userId, message);
+      sendJson(socket, delivery.saveMessage(userId, message));
     });
   });
 
-  return stopHeartbeat;
+  return () => { delivery.events.off('message', broadcast); stopHeartbeat(); };
 }
 
 module.exports = { attachWebSocket };
