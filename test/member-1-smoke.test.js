@@ -1,3 +1,4 @@
+process.env.MEMBER2_MEMORY = '1';
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
 const http = require('node:http');
@@ -129,10 +130,12 @@ test('Member 1 HTTP, chat, heartbeat and metrics smoke test', { timeout: 18000 }
   carol.on('message', (data) => unrelated.push(data.toString()));
   const body = 'مرحبا "{|}" literal \\n and \\t\nSecond line';
   const copies = [receive(bob), receive(bobTab)];
+  const firstAck = receive(alice);
   send(alice, { type: 'private.send', id: 'first', to: 'bob', body });
   for (const copy of await Promise.all(copies)) {
-    assert.deepEqual(copy, { type: 'private.message', id: 'first', from: 'alice', to: 'bob', body });
+    assert.deepEqual(copy, { type: 'private.message', id: 'first', from: 'alice', to: 'bob', body, sequence: 1 });
   }
+  assert.equal((await firstAck).type, 'message.ack');
   assert.deepEqual(await snapshot(), {
     activeConnections: 4, acceptedMessages: 1, messagesPerSecond: 1
   });
@@ -151,24 +154,27 @@ test('Member 1 HTTP, chat, heartbeat and metrics smoke test', { timeout: 18000 }
   });
   const timeoutClose = once(carol, 'close');
   const started = await lastPong;
-  const [atBob, atAlice] = [receive(bob), receive(alice)];
-  send(alice, { type: 'private.send', id: 'second', to: 'bob', body: 'Still here' });
-  send(bob, { type: 'private.send', id: 'reply', to: 'alice', body: 'Reply' });
+  const atBob = receive(bob);
+  const secondAck = request(alice, { type: 'private.send', id: 'second', to: 'bob', body: 'Still here' });
   assert.equal((await atBob).body, 'Still here');
+  assert.equal((await secondAck).type, 'message.ack');
+  const atAlice = receive(alice);
+  const replyAck = request(bob, { type: 'private.send', id: 'reply', to: 'alice', body: 'Reply' });
   assert.equal((await atAlice).body, 'Reply');
+  assert.equal((await replyAck).type, 'message.ack');
   assert.equal((await timeoutClose)[0], 1006);
   await waitFor(async () => (await snapshot()).activeConnections, 2);
   assert.ok(performance.now() - started < 10000, 'heartbeat count should fall within ten seconds');
   assert.deepEqual(unrelated, []);
   assert.equal((await request(alice, {
     type: 'private.send', id: 'offline', to: 'carol', body: 'Offline'
-  })).code, 'RECIPIENT_OFFLINE');
+  })).type, 'message.ack');
   assert.deepEqual(await snapshot(), {
-    activeConnections: 2, acceptedMessages: 3, messagesPerSecond: 0
+    activeConnections: 2, acceptedMessages: 4, messagesPerSecond: 1
   });
 
   const afterTimeout = receive(bob);
   send(alice, { type: 'private.send', id: 'after', to: 'bob', body: 'After timeout' });
   assert.equal((await afterTimeout).body, 'After timeout');
-  assert.equal((await snapshot()).acceptedMessages, 4);
+  assert.equal((await snapshot()).acceptedMessages, 5);
 });

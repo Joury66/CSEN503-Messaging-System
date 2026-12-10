@@ -45,12 +45,6 @@
       btn.type = "button";
       btn.className = "chat-item";
 
-      // Round picture with the first letter of the user's name.
-      let avatar = document.createElement("span");
-      avatar.className = "avatar";
-      avatar.textContent = c.peerId.charAt(0);
-      btn.appendChild(avatar);
-
       let name = document.createElement("span");
       name.className = "chat-name";
       name.textContent = c.peerId;
@@ -79,7 +73,7 @@
     if (m.status === "failed") {
       return m.errorCode === "RECIPIENT_OFFLINE" ? "Not delivered – user offline" : "Not delivered (" + m.errorCode + ")";
     }
-    return "Sent";
+    return m.status === "pending" ? "Pending" : "Accepted";
   }
 
   function messageElement(m) {

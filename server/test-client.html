@@ -52,7 +52,7 @@
       recipient.add(new Option(name, name.toLowerCase()));
     }
 
-    const socket = new WebSocket(`ws://${location.host}/ws`);
+    const socket = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`);
 
     socket.addEventListener('open', () => {
       status.textContent = 'Connected. Choose a test user and join.';
@@ -104,7 +104,7 @@
       error.textContent = '';
       socket.send(JSON.stringify({
         type: 'private.send',
-        id: String(nextMessageId++),
+        id: `${Date.now()}-${nextMessageId++}-${Math.random().toString(36).slice(2)}`,
         to: recipient.value,
         body: message.value
       }));

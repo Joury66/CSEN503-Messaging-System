@@ -50,7 +50,7 @@
 
     // A message I typed. Starts as "sent"; becomes "failed" if the server reports an error.
     function addOutgoing(peerId, id, body) {
-      let msg = { id: id, from: me, to: peerId, body: body, mine: true, status: "sent", time: Date.now() };
+      let msg = { id: id, from: me, to: peerId, body: body, mine: true, status: "pending", time: Date.now() };
       seen.add(me + "|" + id);
       let convo = getConversation(peerId);
       convo.messages.push(msg);
@@ -93,7 +93,16 @@
       return found;
     }
 
+    function markAccepted(id) {
+      let found = null;
+      conversations.forEach(convo => convo.messages.forEach(m => {
+        if (m.mine && m.id === id) { m.status = "sent"; found = { peerId: convo.peerId, message: m }; }
+      }));
+      return found;
+    }
+
     return {
+      markAccepted,
       setMe: setMe, getMe: getMe, getConversation: getConversation,
       listConversations: listConversations, addOutgoing: addOutgoing,
       addIncoming: addIncoming, markFailed: markFailed

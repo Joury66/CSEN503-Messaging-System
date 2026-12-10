@@ -1,104 +1,121 @@
-// connection.js
-// Opens the WebSocket to the server, sends and receives JSON, and reconnects
-// by itself when the network drops (for example after airplane mode).
-// No screen code here.
+// Both transports deliver the same JSON events to the existing chat UI.
 (function (global) {
-  "use strict";
-
-  let FIRST_RETRY_MS = 1000;
-  let MAX_RETRY_MS = 10000;
-
-  // Works out the WebSocket address from the page's own address, as the guide says.
-  // If the page was opened as a file instead of from the server, use the laptop's server.
+  'use strict';
   function defaultSocketUrl() {
-    if (location.protocol === "http:" || location.protocol === "https:") {
-      let scheme = location.protocol === "https:" ? "wss:" : "ws:";
-      return scheme + "//" + location.host + "/ws";
-    }
-    return "ws://localhost:3000/ws";
+    return (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/ws';
   }
-
-  // options.onEvent(event)   - called with each JSON event from the server
-  // options.onStatus(status) - "connecting", "connected" or "offline"
-  // options.onOpen()         - called each time a new connection opens
   function createConnection(options) {
-    let url = options.url || defaultSocketUrl();
-    let socket = null;
-    let retryDelay = FIRST_RETRY_MS;
-    let retryTimer = null;
-
-    function connect() {
-      clearTimeout(retryTimer);
-      retryTimer = null;
-      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
-        return;
-      }
-      options.onStatus("connecting");
-      let ws = new WebSocket(url);
-      socket = ws;
-
-      ws.addEventListener("open", function () {
-        retryDelay = FIRST_RETRY_MS;
-        options.onStatus("connected");
-        options.onOpen();
-      });
-
-      ws.addEventListener("message", function (e) {
-        let data;
-        try {
-          data = JSON.parse(e.data);
-        } catch (err) {
-          console.warn("Ignored a message that is not JSON:", e.data);
-          return;
+    let mode = 'ws', socket, controller, timer, generation = 0;
+    let user = null, ready = false, active = false, retry = 1000;
+    const pending = new Map();
+    function event(e) {
+      if (e.type === 'error' && e.code === 'STORAGE_FAILED') return; // retry on next flush
+      if (e.type === 'message.ack' || (e.type === 'error' && e.id)) pending.delete(e.id);
+      options.onEvent(e);
+    }
+    function stop() {
+      generation++;
+      clearTimeout(timer);
+      if (controller) controller.abort();
+      if (socket) socket.close();
+      socket = controller = null;
+      ready = active = false;
+    }
+    function reconnect(g) {
+      if (g !== generation) return;
+      stop();
+      options.onStatus('offline');
+      timer = setTimeout(connect, retry);
+      retry = Math.min(10000, retry * 2);
+    }
+    function flush() {
+      if (!ready) return;
+      for (const m of pending.values()) transmit(m);
+    }
+    async function post(m, g) {
+      try {
+        const response = await fetch('/api/messages', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...m, userId: user }), signal: AbortSignal.timeout(15000)
+        });
+        const data = await response.json();
+        if (g !== generation) return;
+        if (!response.ok || !['message.ack', 'error'].includes(data.type)) throw new Error('Invalid response');
+        event(data);
+      } catch (err) { reconnect(g); }
+    }
+    function transmit(m) {
+      if (mode === 'ws') { if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m)); }
+      else post(m, generation);
+    }
+    function joined() {
+      ready = true; retry = 1000;
+      options.onStatus('connected');
+      flush();
+    }
+    async function poll(g) {
+      let after = 0; // replay on every reconnect; UI deduplicates by sender and ID
+      try {
+        while (g === generation) {
+          const res = await fetch('/api/poll?userId=' + encodeURIComponent(user) + '&after=' + after + (!ready ? '&initial=1' : ''),
+            { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]), cache: 'no-store' });
+          if (!res.ok) throw new Error('Polling failed');
+          const data = await res.json();
+          if (g !== generation) return;
+          for (const m of data.messages) { event(m); after = Math.max(after, m.sequence); }
+          if (!ready) { joined(); event({ type: 'test.joined', userId: user }); }
         }
-        if (data && typeof data.type === "string") options.onEvent(data);
-      });
-
-      ws.addEventListener("close", function () {
-        if (socket !== ws) return; // an old socket closing; a newer one is already in use
-        socket = null;
-        options.onStatus("offline");
-        scheduleReconnect();
-      });
-      // An "error" is always followed by "close", so reconnecting is handled there.
+      } catch (err) { reconnect(g); }
     }
-
-    // Waits 1 s, then 2 s, 4 s, 8 s, up to 10 s between tries, so a phone
-    // with no network doesn't try hundreds of times a second.
-    function scheduleReconnect() {
-      if (retryTimer) return;
-      retryTimer = setTimeout(connect, retryDelay);
-      retryDelay = Math.min(retryDelay * 2, MAX_RETRY_MS);
-    }
-
-    // After airplane mode the phone may still think the old socket is open,
-    // even though the server has already closed it. Start a fresh one.
-    function reconnectNow() {
-      retryDelay = FIRST_RETRY_MS;
-      if (socket) {
-        let old = socket;
-        socket = null;
-        try { old.close(); } catch (err) { /* already closed */ }
+    function connect() {
+      if (active) return;
+      clearTimeout(timer);
+      active = true;
+      const g = ++generation;
+      options.onStatus('connecting');
+      if (mode === 'http') {
+        if (!user) { active = false; return; }
+        controller = new AbortController();
+        poll(g); return;
       }
-      connect();
+      socket = new WebSocket(options.url || defaultSocketUrl());
+      socket.addEventListener('open', () => {
+        if (g !== generation) return;
+        retry = 1000;
+        if (user) socket.send(JSON.stringify({ type: 'test.join', userId: user, after: 0 }));
+        else { options.onStatus('connected'); options.onOpen(); }
+      });
+      socket.addEventListener('message', e => {
+        if (g !== generation) return;
+        let data;
+        try { data = JSON.parse(e.data); } catch { return; }
+        if (data.type === 'test.joined') return; // wait for ordered replay
+        if (data.type === 'message.synced') { joined(); event({ type: 'test.joined', userId: user }); return; }
+        event(data);
+      });
+      socket.addEventListener('close', () => reconnect(g));
     }
-
-    // Returns false if there is no open connection, so the caller can tell the user.
-    function send(obj) {
-      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-      socket.send(JSON.stringify(obj)); // JSON keeps quotes, \n, Arabic and symbols exact
-      return true;
-    }
-
-    global.addEventListener("online", reconnectNow);
-    document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "visible" && (!socket || socket.readyState !== WebSocket.OPEN)) {
-        reconnectNow();
+    function send(m) {
+      if (m.type === 'test.join') {
+        user = m.userId;
+        if (mode === 'http') { if (!active) connect(); return true; }
+        if (socket && socket.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ ...m, after: 0 })); return true;
+        }
+        if (!active) connect(); return true;
       }
+      if (!ready) return false;
+      pending.set(m.id, m); transmit(m); return true;
+    }
+    function reconnectNow() { stop(); retry = 1000; connect(); }
+    function setMode(value) { if (value !== mode) { mode = value; reconnectNow(); } }
+    global.addEventListener('online', reconnectNow);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && !ready && user) reconnectNow();
     });
-
-    return { connect: connect, send: send, reconnectNow: reconnectNow };
+    // Retry unacknowledged messages even if the underlying connection appears open.
+    setInterval(flush, 5000);
+    return { connect, send, reconnectNow, setMode };
   }
-
-  global.Connection = { createConnection: createConnection, defaultSocketUrl: defaultSocketUrl };
+  global.Connection = { createConnection, defaultSocketUrl };
 })(window);

@@ -34,6 +34,10 @@
         if (UI.$("screen-login").hidden === false) showList();
         break;
 
+      case "message.ack":
+        let accepted = state.markAccepted(event.id);
+        if (accepted && accepted.peerId === openPeer) UI.updateMessage(accepted.message);
+        break;
       case "private.message":
         if (typeof event.id !== "string" || typeof event.from !== "string" ||
             typeof event.to !== "string" || typeof event.body !== "string") return;
@@ -151,6 +155,14 @@
       UI.$("composer").requestSubmit();
     }
   });
+
+  // Both protocols share the same state and pending outgoing IDs.
+  const selector = document.createElement("select");
+  selector.setAttribute("aria-label", "Messaging protocol");
+  selector.add(new Option("WebSocket", "ws"));
+  selector.add(new Option("Long polling", "http"));
+  selector.addEventListener("change", () => connection.setMode(selector.value));
+  UI.$("status").insertAdjacentElement("afterend", selector);
 
   // ---- Start ----
   UI.$("text").maxLength = ChatState.MAX_BODY_LENGTH;
