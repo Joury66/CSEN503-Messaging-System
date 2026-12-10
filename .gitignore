@@ -158,3 +158,6 @@ vite.config.ts.timestamp-*
 
 # Temporary Member 2 standalone message store
 /server/.member2-messages.json*
+
+/server/chat.sqlite*
+/benchmark-results/

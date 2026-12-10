@@ -6,6 +6,7 @@
   }
   function createConnection(options) {
     let mode = 'ws', socket, controller, timer, generation = 0;
+    let token = null;
     let user = null, ready = false, active = false, retry = 1000;
     const pending = new Map();
     function event(e) {
@@ -35,11 +36,12 @@
     async function post(m, g) {
       try {
         const response = await fetch('/api/messages', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
           body: JSON.stringify({ ...m, userId: user }), signal: AbortSignal.timeout(15000)
         });
         const data = await response.json();
         if (g !== generation) return;
+        if (response.status === 401) { stop(); options.onStatus('Session expired — reload'); return; }
         if (!response.ok || !['message.ack', 'error'].includes(data.type)) throw new Error('Invalid response');
         event(data);
       } catch (err) { reconnect(g); }
@@ -58,7 +60,8 @@
       try {
         while (g === generation) {
           const res = await fetch('/api/poll?userId=' + encodeURIComponent(user) + '&after=' + after + (!ready ? '&initial=1' : ''),
-            { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]), cache: 'no-store' });
+            { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]), cache: 'no-store', headers: { Authorization: 'Bearer ' + token } });
+          if (res.status === 401) { stop(); options.onStatus('Session expired — reload'); return; }
           if (!res.ok) throw new Error('Polling failed');
           const data = await res.json();
           if (g !== generation) return;
@@ -82,7 +85,7 @@
       socket.addEventListener('open', () => {
         if (g !== generation) return;
         retry = 1000;
-        if (user) socket.send(JSON.stringify({ type: 'test.join', userId: user, after: 0 }));
+        if (user) socket.send(JSON.stringify({ type: 'test.join', userId: user, token, after: 0 }));
         else { options.onStatus('connected'); options.onOpen(); }
       });
       socket.addEventListener('message', e => {
@@ -93,11 +96,11 @@
         if (data.type === 'message.synced') { joined(); event({ type: 'test.joined', userId: user }); return; }
         event(data);
       });
-      socket.addEventListener('close', () => reconnect(g));
+      socket.addEventListener('close', e => { if (g !== generation) return; if (e.code === 1008) { stop(); options.onStatus('Session expired — reload'); } else reconnect(g); });
     }
     function send(m) {
       if (m.type === 'test.join') {
-        user = m.userId;
+        user = m.userId; token = m.token;
         if (mode === 'http') { if (!active) connect(); return true; }
         if (socket && socket.readyState === WebSocket.OPEN) {
           socket.send(JSON.stringify({ ...m, after: 0 })); return true;
