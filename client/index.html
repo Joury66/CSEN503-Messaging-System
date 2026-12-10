@@ -20,9 +20,11 @@
     <form id="login-form" class="row">
       <input id="user-id" placeholder="Your username, e.g. alice" autocomplete="off"
              autocapitalize="off" spellcheck="false" required>
-      <button type="submit">Join</button>
+      <input id="password" type="password" placeholder="Password (8+ characters)" autocomplete="current-password" required minlength="8" maxlength="128">
+      <button type="submit">Login</button>
+      <button type="button" id="register">Register</button>
     </form>
-    <p class="hint">Test usernames: lowercase letters, digits, _ or -.</p>
+    <p class="hint">Register once, then log in on any device. Usernames: lowercase letters, digits, _ or -.</p>
   </main>
 
   <!-- Screen 2: list of chats, one per user -->
@@ -32,6 +34,9 @@
              autocapitalize="off" spellcheck="false" required>
       <button type="submit">Open</button>
     </form>
+    <label for="user-directory">Registered users</label><select id="user-directory"><option value="">Choose a user</option></select><button id="refresh-users" type="button">Refresh users</button>
+    <form id="group-form" class="row"><input id="group-name" placeholder="Group name" required maxlength="80"><input id="group-members" placeholder="Members: bob, carol" required><button>Create group</button></form>
+    <label for="group-directory">My groups</label><select id="group-directory"><option value="">Choose a group</option></select><button type="button" id="refresh-groups">Refresh groups</button>
     <ul id="chat-list" class="chat-list"></ul>
   </main>
 

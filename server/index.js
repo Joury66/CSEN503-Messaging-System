@@ -6,17 +6,21 @@ const { createDeliveryService } = require('./delivery');
 const { attachLongPolling } = require('./long-polling');
 const { createMetrics } = require('./metrics');
 
-const port = 3000;
+const port = Number(process.env.PORT || 3000);
 const host = '0.0.0.0';
 const app = express();
 const metrics = createMetrics();
-const delivery = createDeliveryService(metrics, process.env.MEMBER2_MEMORY === '1' ? null : path.join(__dirname, '.member2-messages.json'));
+const testMode = process.env.MEMBER2_MEMORY === '1';
+const db = testMode ? null : require('./database').openDatabase(process.env.CHAT_DB || path.join(__dirname, 'chat.sqlite'));
+const delivery = createDeliveryService(metrics, null, db);
 app.use(express.json({ limit: '32kb' }));
 app.use('/app', express.static(path.join(__dirname, '../client')));
+const auth = db ? require('./auth').attachAuth(app, db, delivery) : null;
 attachLongPolling(app, delivery, metrics);
 
 app.get('/', (request, response) => {
-  response.sendFile(path.join(__dirname, 'test-client.html'));
+  if (testMode) response.sendFile(path.join(__dirname, 'test-client.html'));
+  else response.redirect('/app/');
 });
 
 app.get('/metrics', (request, response) => {
@@ -35,13 +39,13 @@ server.on('error', (error) => {
 });
 
 server.listen(port, host, () => {
-  const stopHeartbeat = attachWebSocket(server, metrics, delivery);
+  const stopHeartbeat = attachWebSocket(server, metrics, delivery, auth);
 
   function shutdown() {
     process.removeListener('SIGINT', shutdown);
     process.removeListener('SIGTERM', shutdown);
     stopHeartbeat();
-    server.close();
+    server.close(() => db?.close());
   }
 
   process.once('SIGINT', shutdown);

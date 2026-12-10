@@ -47,7 +47,7 @@
 
       let name = document.createElement("span");
       name.className = "chat-name";
-      name.textContent = c.peerId;
+      name.textContent = c.label || c.peerId;
       btn.appendChild(name);
 
       let last = c.messages[c.messages.length - 1];
@@ -80,6 +80,7 @@
     let d = document.createElement("div");
     d.className = "msg " + (m.mine ? "mine" : "theirs") + (m.status === "failed" ? " failed" : "");
     d.dataset.id = m.id;
+    d.dataset.mine = String(m.mine);
 
     let body = document.createElement("div");
     body.className = "body";
@@ -90,14 +91,14 @@
     meta.className = "meta";
     let t = new Date(m.time);
     let label = statusLabel(m);
-    meta.textContent = t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + (label ? " · " + label : "");
+    meta.textContent = (!m.mine ? m.from + " · " : "") + t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + (label ? " · " + label : "");
     d.appendChild(meta);
     return d;
   }
 
   // Draws one conversation: only messages between me and this one user.
   function renderChat(convo) {
-    $("chat-title").textContent = convo.peerId;
+    $("chat-title").textContent = convo.label || convo.peerId;
     let log = $("log");
     log.textContent = "";
     convo.messages.forEach(function (m) { log.appendChild(messageElement(m)); });
@@ -112,7 +113,7 @@
   }
 
   function updateMessage(m) {
-    let old = $("log").querySelector('[data-id="' + CSS.escape(m.id) + '"]');
+    let old = $("log").querySelector('[data-id="' + CSS.escape(m.id) + '"][data-mine="true"]');
     if (old) old.replaceWith(messageElement(m));
   }
 

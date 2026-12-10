@@ -46,20 +46,24 @@ function startHeartbeat(sockets) {
   };
 }
 
-function attachWebSocket(server, metrics, delivery) {
-  const sockets = new WebSocketServer({ server, path: '/ws' });
+function attachWebSocket(server, metrics, delivery, auth) {
+  const sockets = new WebSocketServer({ server, path: '/ws', maxPayload: 32768 });
   const registry = createConnectionRegistry();
   const stopHeartbeat = startHeartbeat(sockets);
+  const credentials = new WeakMap();
   function broadcast(event) {
-    for (const id of new Set([event.to])) {
-      for (const socket of registry.getConnections(id)) sendJson(socket, event);
+    for (const id of new Set(delivery.recipients ? delivery.recipients(event) : [event.to])) {
+      for (const socket of registry.getConnections(id)) {
+        if (auth && auth.identifyToken(credentials.get(socket)) !== id) socket.close(1008, 'Session expired');
+        else sendJson(socket, event);
+      }
     }
   }
   delivery.events.on('message', broadcast);
 
   sockets.on('connection', (socket) => {
     metrics.trackConnection(socket);
-    let userId;
+    let userId, token;
 
     socket.on('error', (error) => {
       console.error('WebSocket connection error:', error.message);
@@ -88,6 +92,7 @@ function attachWebSocket(server, metrics, delivery) {
         return;
       }
 
+      if (userId && auth && auth.identifyToken(token) !== userId) { socket.close(1008, 'Session expired'); return; }
       if (message.type === 'test.join') {
         if (userId) {
           sendError(socket, 'ALREADY_JOINED');
@@ -100,7 +105,10 @@ function attachWebSocket(server, metrics, delivery) {
         }
 
         // Test-only identity: the client chooses its ID without proving ownership.
+        token = message.token;
+        if (auth && auth.identifyToken(token) !== message.userId) { sendError(socket, 'AUTH_REQUIRED'); socket.close(1008, 'Authentication required'); return; }
         userId = message.userId;
+        credentials.set(socket, token);
         registry.registerConnection(userId, socket);
         sendJson(socket, { type: 'test.joined', userId });
         if (Number.isSafeInteger(message.after) && message.after >= 0) {
@@ -115,7 +123,7 @@ function attachWebSocket(server, metrics, delivery) {
         sendJson(socket, { type: 'message.synced' });
         return;
       }
-      if (message.type !== 'private.send') {
+      if (message.type !== 'private.send' && message.type !== 'group.send') {
         sendError(socket, 'UNKNOWN_TYPE');
         return;
       }
@@ -128,7 +136,7 @@ function attachWebSocket(server, metrics, delivery) {
         return;
       }
 
-      if (!validId || typeof to !== 'string' || !userIdPattern.test(to) ||
+      if (!validId || (message.type === 'private.send' && (typeof to !== 'string' || !userIdPattern.test(to))) ||
           typeof body !== 'string' || body.length === 0 || body.length > 4000) {
         sendError(socket, 'INVALID_REQUEST', validId ? id : undefined);
         return;

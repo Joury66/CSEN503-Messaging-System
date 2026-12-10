@@ -67,10 +67,10 @@
 
       // If I sent it from another tab or device, it belongs in the chat with the recipient.
       let mine = event.from === me;
-      let peerId = mine ? event.to : event.from;
+      let peerId = event.type === "group.message" ? "group:" + event.groupId : (mine ? event.to : event.from);
       let msg = {
         id: event.id, from: event.from, to: event.to, body: event.body,
-        mine: mine, status: mine ? "sent" : "received", time: Date.now()
+        mine: mine, status: mine ? "sent" : "received", time: event.timestamp || Date.now()
       };
       let convo = getConversation(peerId);
       convo.messages.push(msg);
