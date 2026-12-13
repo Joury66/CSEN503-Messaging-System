@@ -45,6 +45,12 @@
       btn.type = "button";
       btn.className = "chat-item";
 
+      // Round picture with the first letter of the user or group name.
+      let avatar = document.createElement("span");
+      avatar.className = "avatar";
+      avatar.textContent = (c.label || c.peerId).charAt(0);
+      btn.appendChild(avatar);
+
       let name = document.createElement("span");
       name.className = "chat-name";
       name.textContent = c.label || c.peerId;

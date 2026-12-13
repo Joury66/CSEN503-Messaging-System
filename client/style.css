@@ -178,3 +178,44 @@ h1 { margin: 24px 0 8px; font-size: 28px; font-weight: 700; }
   border-top: 1px solid var(--line);
 }
 .composer textarea { flex: 1; resize: none; border-radius: 22px; }
+
+/* ---- Login, user list, groups and protocol switch (added after merging Members 2 and 4) ---- */
+
+/* Login and group forms: inputs on their own full-width line, buttons share the next line */
+#login-form, #group-form { flex-wrap: wrap; }
+#login-form input, #group-form input { flex: 1 1 100%; }
+#login-form button, #group-form button { flex: 1 1 0; }
+
+/* Labels and dropdowns match the inputs */
+label { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: -8px; }
+select {
+  font: inherit;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--text);
+}
+
+/* Refresh buttons are secondary: outlined, not filled */
+#refresh-users, #refresh-groups {
+  align-self: flex-start;
+  padding: 6px 14px;
+  background: transparent;
+  color: var(--brand);
+  border: 1.5px solid var(--line);
+  font-size: 14px;
+}
+
+/* Protocol switch in the top bar: a small pill */
+.topbar select {
+  width: auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 13px;
+  background: var(--bg);
+}
+
+/* Received bubbles show the sender name in the meta line */
+.msg.theirs .meta { text-align: left; }
